@@ -124,18 +124,6 @@ class _BarcodeScannerPageState extends State<BarcodeScannerPage> {
       ),
       body: MobileScanner(
         controller: _controller,
-        errorBuilder: (context, error, child) {
-          return Center(
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Text(
-                'Erreur caméra : ${error.errorCode.name}\n${error.errorDetails?.message ?? ""}',
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.red, fontSize: 16),
-              ),
-            ),
-          );
-        },
         onDetect: (capture) {
           if (_scanned) return;
           final barcodes = capture.barcodes;
