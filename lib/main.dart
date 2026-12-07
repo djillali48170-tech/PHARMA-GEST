@@ -99,15 +99,21 @@ class BarcodeScannerPage extends StatefulWidget {
 }
 
 class _BarcodeScannerPageState extends State<BarcodeScannerPage> {
-  final MobileScannerController _controller = MobileScannerController(
-    detectionSpeed: DetectionSpeed.noDuplicates,
-  );
+  final GlobalKey qrKey = GlobalKey(debugLabel: 'QR');
+  QRViewController? _controller;
   bool _scanned = false;
 
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
+  void _onQRViewCreated(QRViewController controller) {
+    _controller = controller;
+    controller.scannedDataStream.listen((scanData) {
+      if (!_scanned && scanData.code != null) {
+        _scanned = true;
+        controller.pauseCamera();
+        if (mounted) {
+          Navigator.pop(context, scanData.code);
+        }
+      }
+    });
   }
 
   @override
@@ -118,20 +124,15 @@ class _BarcodeScannerPageState extends State<BarcodeScannerPage> {
         actions: [
           IconButton(
             icon: const Icon(Icons.flash_on),
-            onPressed: () => _controller.toggleTorch(),
+            onPressed: () async {
+              await _controller?.toggleFlash();
+            },
           ),
         ],
       ),
-      body: MobileScanner(
-        controller: _controller,
-        onDetect: (capture) {
-          if (_scanned) return;
-          final barcodes = capture.barcodes;
-          if (barcodes.isNotEmpty && barcodes.first.rawValue != null) {
-            _scanned = true;
-            Navigator.pop(context, barcodes.first.rawValue);
-          }
-        },
+      body: QRView(
+        key: qrKey,
+        onQRViewCreated: _onQRViewCreated,
       ),
     );
   }
