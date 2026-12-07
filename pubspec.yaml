@@ -12,6 +12,8 @@ dependencies:
   cupertino_icons: ^1.0.6
   shared_preferences: ^2.3.2
   qr_code_scanner_plus: ^2.1.1
+  image_picker: ^1.2.4
+  google_mlkit_text_recognition: ^0.15.1
   pdf: ^3.11.1
   printing: ^5.13.4
 
