@@ -72,23 +72,45 @@ class SaleRecord {
   final DateTime date;
   final double total;
   final String itemsSummary;
+  final String patientLastName;
+  final String patientFirstName;
+  final String patientAge;
+  final String doctorName;
 
   SaleRecord({
     required this.date,
     required this.total,
     required this.itemsSummary,
+    this.patientLastName = '',
+    this.patientFirstName = '',
+    this.patientAge = '',
+    this.doctorName = '',
   });
+
+  String get patientFullName {
+    final full = '$patientLastName $patientFirstName'.trim();
+    if (full.isEmpty) return '';
+    return patientAge.isNotEmpty ? '$full ($patientAge ans)' : full;
+  }
 
   Map<String, dynamic> toJson() => {
         'date': date.toIso8601String(),
         'total': total,
         'itemsSummary': itemsSummary,
+        'patientLastName': patientLastName,
+        'patientFirstName': patientFirstName,
+        'patientAge': patientAge,
+        'doctorName': doctorName,
       };
 
   factory SaleRecord.fromJson(Map<String, dynamic> json) => SaleRecord(
         date: DateTime.parse(json['date']),
         total: (json['total'] as num).toDouble(),
         itemsSummary: json['itemsSummary'] ?? '',
+        patientLastName: json['patientLastName'] ?? '',
+        patientFirstName: json['patientFirstName'] ?? '',
+        patientAge: json['patientAge'] ?? '',
+        doctorName: json['doctorName'] ?? '',
       );
 }
 
@@ -177,59 +199,55 @@ class _MainScreenState extends State<MainScreen> {
   DateTime? _extractExpiryDate(String text) {
     final List<DateTime> foundDates = [];
 
-    // 1. Format JJ/MM/AAAA ou JJ-MM-AAAA ou JJ.MM.AAAA
     final dmyRegex = RegExp(
       r'\b(0?[1-9]|[12]\d|3[01])[/\-.](0?[1-9]|1[0-2])[/\-.](20[2-4]\d)\b',
     );
     for (final m in dmyRegex.allMatches(text)) {
-      final day = int.parse(m.group(1)!);
-      final month = int.parse(m.group(2)!);
-      final year = int.parse(m.group(3)!);
-      foundDates.add(DateTime(year, month, day));
+      foundDates.add(DateTime(
+        int.parse(m.group(3)!),
+        int.parse(m.group(2)!),
+        int.parse(m.group(1)!),
+      ));
     }
 
-    // 2. Format AAAA/MM/JJ ou AAAA-MM-JJ
     final ymdRegex = RegExp(
       r'\b(20[2-4]\d)[/\-.](0?[1-9]|1[0-2])[/\-.](0?[1-9]|[12]\d|3[01])\b',
     );
     for (final m in ymdRegex.allMatches(text)) {
-      final year = int.parse(m.group(1)!);
-      final month = int.parse(m.group(2)!);
-      final day = int.parse(m.group(3)!);
-      foundDates.add(DateTime(year, month, day));
+      foundDates.add(DateTime(
+        int.parse(m.group(1)!),
+        int.parse(m.group(2)!),
+        int.parse(m.group(3)!),
+      ));
     }
 
-    // 3. Format MM/AAAA, MM-AAAA, MM.AAAA ou MM AAAA
-    final my4Regex = RegExp(
-      r'\b(0?[1-9]|1[0-2])[/\-.\s](20[2-4]\d)\b',
-    );
+    final my4Regex = RegExp(r'\b(0?[1-9]|1[0-2])[/\-.\s](20[2-4]\d)\b');
     for (final m in my4Regex.allMatches(text)) {
-      final month = int.parse(m.group(1)!);
-      final year = int.parse(m.group(2)!);
-      foundDates.add(DateTime(year, month + 1, 0));
+      foundDates.add(DateTime(
+        int.parse(m.group(2)!),
+        int.parse(m.group(1)!) + 1,
+        0,
+      ));
     }
 
-    // 4. Format AAAA/MM ou AAAA-MM
-    final ym4Regex = RegExp(
-      r'\b(20[2-4]\d)[/\-.](0?[1-9]|1[0-2])\b',
-    );
+    final ym4Regex = RegExp(r'\b(20[2-4]\d)[/\-.](0?[1-9]|1[0-2])\b');
     for (final m in ym4Regex.allMatches(text)) {
-      final year = int.parse(m.group(1)!);
-      final month = int.parse(m.group(2)!);
-      foundDates.add(DateTime(year, month + 1, 0));
+      foundDates.add(DateTime(
+        int.parse(m.group(1)!),
+        int.parse(m.group(2)!) + 1,
+        0,
+      ));
     }
 
-    // 5. Format MM/AA, MM-AA, MM.AA (ex: 05/28)
-    final my2Regex = RegExp(
-      r'\b(0?[1-9]|1[0-2])[/\-.]([2-3]\d|40)\b',
-    );
+    final my2Regex = RegExp(r'\b(0?[1-9]|1[0-2])[/\-.]([2-3]\d|40)\b');
     for (final m in my2Regex.allMatches(text)) {
-      final month = int.parse(m.group(1)!);
-      final year = 2000 + int.parse(m.group(2)!);
-      foundDates.add(DateTime(year, month + 1, 0));
+      foundDates.add(DateTime(
+        2000 + int.parse(m.group(2)!),
+        int.parse(m.group(1)!) + 1,
+        0,
+      ));
     }
 
-    // 6. Mois en lettres + Année (ex: OCT 2028, FEV 27)
     final monthNames = {
       'JAN': 1, 'FEV': 2, 'FÉV': 2, 'FEB': 2, 'MAR': 3,
       'AVR': 4, 'APR': 4, 'MAI': 5, 'MAY': 5, 'JUN': 6, 'JUIN': 6,
@@ -241,9 +259,8 @@ class _MainScreenState extends State<MainScreen> {
       caseSensitive: false,
     );
     for (final m in textMonthRegex.allMatches(text)) {
-      final monthKey = m.group(1)!.toUpperCase();
+      final month = monthNames[m.group(1)!.toUpperCase()];
       final yearStr = m.group(2)!;
-      final month = monthNames[monthKey];
       if (month != null) {
         final year = yearStr.length == 2
             ? 2000 + int.parse(yearStr)
@@ -254,7 +271,6 @@ class _MainScreenState extends State<MainScreen> {
 
     if (foundDates.isEmpty) return null;
     foundDates.sort();
-    // Prend la date la plus éloignée (évite de prendre la date de fabrication FAB)
     return foundDates.last;
   }
 
@@ -341,6 +357,10 @@ class _MainScreenState extends State<MainScreen> {
               pw.Center(child: pw.Text('Recu de vente')),
               pw.Divider(),
               pw.Text('Date : ${_formatDateTime(sale.date)}'),
+              if (sale.patientFullName.isNotEmpty)
+                pw.Text('Patient : ${sale.patientFullName}'),
+              if (sale.doctorName.isNotEmpty)
+                pw.Text('Medecin : Dr. ${sale.doctorName}'),
               pw.SizedBox(height: 8),
               pw.Text('Articles :', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
               pw.SizedBox(height: 4),
@@ -421,54 +441,121 @@ class _MainScreenState extends State<MainScreen> {
     });
   }
 
+  // --- ENCAISSEMENT AVEC PATIENT & MÉDECIN TRAITANT ---
   void _showCheckoutDialog() {
+    final lastNameCtrl = TextEditingController();
+    final firstNameCtrl = TextEditingController();
+    final ageCtrl = TextEditingController();
+    final doctorCtrl = TextEditingController();
     final receivedCtrl = TextEditingController();
     double change = 0;
 
     showDialog(
       context: context,
       builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
+        builder: (dialogContext, setDialogState) => AlertDialog(
           title: const Text('Encaissement'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Total à payer : ${_cartTotal.toStringAsFixed(0)} DA',
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.teal),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: receivedCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Montant reçu (DA)',
-                  border: OutlineInputBorder(),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Total à payer : ${_cartTotal.toStringAsFixed(0)} DA',
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.teal),
                 ),
-                onChanged: (value) {
-                  final received = double.tryParse(value) ?? 0;
-                  setDialogState(() {
-                    change = received - _cartTotal;
-                  });
-                },
-              ),
-              const SizedBox(height: 12),
-              Text(
-                change >= 0
-                    ? 'Monnaie à rendre : ${change.toStringAsFixed(0)} DA'
-                    : 'Manque : ${(-change).toStringAsFixed(0)} DA',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: change >= 0 ? Colors.green : Colors.red,
+                const SizedBox(height: 12),
+                const Text(
+                  'Informations patient & ordonnance (optionnel)',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey),
                 ),
-              ),
-            ],
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: lastNameCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Nom',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: firstNameCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Prénom',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    SizedBox(
+                      width: 80,
+                      child: TextField(
+                        controller: ageCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Âge',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: doctorCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Médecin traitant',
+                          prefixText: 'Dr. ',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: receivedCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Montant reçu (DA)',
+                    border: OutlineInputBorder(),
+                  ),
+                  onChanged: (value) {
+                    final received = double.tryParse(value) ?? 0;
+                    setDialogState(() {
+                      change = received - _cartTotal;
+                    });
+                  },
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  change >= 0
+                      ? 'Monnaie à rendre : ${change.toStringAsFixed(0)} DA'
+                      : 'Manque : ${(-change).toStringAsFixed(0)} DA',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: change >= 0 ? Colors.green : Colors.red,
+                  ),
+                ),
+              ],
+            ),
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(context),
+              onPressed: () => Navigator.pop(dialogContext),
               child: const Text('Annuler'),
             ),
             ElevatedButton(
@@ -490,12 +577,16 @@ class _MainScreenState extends State<MainScreen> {
                   date: DateTime.now(),
                   total: saleTotal,
                   itemsSummary: summaryParts.join(', '),
+                  patientLastName: lastNameCtrl.text.trim(),
+                  patientFirstName: firstNameCtrl.text.trim(),
+                  patientAge: ageCtrl.text.trim(),
+                  doctorName: doctorCtrl.text.trim(),
                 );
 
                 setState(() => _sales.insert(0, newSale));
                 _saveMedicines();
                 _saveSales();
-                Navigator.pop(context);
+                Navigator.pop(dialogContext);
 
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
@@ -885,6 +976,16 @@ class _MainScreenState extends State<MainScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(sale.itemsSummary),
+                            if (sale.patientFullName.isNotEmpty)
+                              Text(
+                                'Patient : ${sale.patientFullName}',
+                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                              ),
+                            if (sale.doctorName.isNotEmpty)
+                              Text(
+                                'Médecin : Dr. ${sale.doctorName}',
+                                style: const TextStyle(fontSize: 12, color: Colors.teal),
+                              ),
                             Text(
                               _formatDateTime(sale.date),
                               style: const TextStyle(fontSize: 12, color: Colors.grey),
