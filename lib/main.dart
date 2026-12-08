@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:qr_code_scanner_plus/qr_code_scanner_plus.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
@@ -138,7 +140,6 @@ class _BarcodeScannerPageState extends State<BarcodeScannerPage> {
   }
 }
 
-
 class MainScreen extends StatefulWidget {
   const MainScreen({super.key});
 
@@ -170,6 +171,109 @@ class _MainScreenState extends State<MainScreen> {
     final hour = d.hour.toString().padLeft(2, '0');
     final min = d.minute.toString().padLeft(2, '0');
     return '${_formatDate(d)} à $hour:$min';
+  }
+
+  // --- EXTRACTION AUTOMATIQUE DE LA DATE DE PÉREMPTION (OCR) ---
+  DateTime? _extractExpiryDate(String text) {
+    final List<DateTime> foundDates = [];
+
+    // 1. Format JJ/MM/AAAA ou JJ-MM-AAAA ou JJ.MM.AAAA
+    final dmyRegex = RegExp(
+      r'\b(0?[1-9]|[12]\d|3[01])[/\-.](0?[1-9]|1[0-2])[/\-.](20[2-4]\d)\b',
+    );
+    for (final m in dmyRegex.allMatches(text)) {
+      final day = int.parse(m.group(1)!);
+      final month = int.parse(m.group(2)!);
+      final year = int.parse(m.group(3)!);
+      foundDates.add(DateTime(year, month, day));
+    }
+
+    // 2. Format AAAA/MM/JJ ou AAAA-MM-JJ
+    final ymdRegex = RegExp(
+      r'\b(20[2-4]\d)[/\-.](0?[1-9]|1[0-2])[/\-.](0?[1-9]|[12]\d|3[01])\b',
+    );
+    for (final m in ymdRegex.allMatches(text)) {
+      final year = int.parse(m.group(1)!);
+      final month = int.parse(m.group(2)!);
+      final day = int.parse(m.group(3)!);
+      foundDates.add(DateTime(year, month, day));
+    }
+
+    // 3. Format MM/AAAA, MM-AAAA, MM.AAAA ou MM AAAA
+    final my4Regex = RegExp(
+      r'\b(0?[1-9]|1[0-2])[/\-.\s](20[2-4]\d)\b',
+    );
+    for (final m in my4Regex.allMatches(text)) {
+      final month = int.parse(m.group(1)!);
+      final year = int.parse(m.group(2)!);
+      foundDates.add(DateTime(year, month + 1, 0));
+    }
+
+    // 4. Format AAAA/MM ou AAAA-MM
+    final ym4Regex = RegExp(
+      r'\b(20[2-4]\d)[/\-.](0?[1-9]|1[0-2])\b',
+    );
+    for (final m in ym4Regex.allMatches(text)) {
+      final year = int.parse(m.group(1)!);
+      final month = int.parse(m.group(2)!);
+      foundDates.add(DateTime(year, month + 1, 0));
+    }
+
+    // 5. Format MM/AA, MM-AA, MM.AA (ex: 05/28)
+    final my2Regex = RegExp(
+      r'\b(0?[1-9]|1[0-2])[/\-.]([2-3]\d|40)\b',
+    );
+    for (final m in my2Regex.allMatches(text)) {
+      final month = int.parse(m.group(1)!);
+      final year = 2000 + int.parse(m.group(2)!);
+      foundDates.add(DateTime(year, month + 1, 0));
+    }
+
+    // 6. Mois en lettres + Année (ex: OCT 2028, FEV 27)
+    final monthNames = {
+      'JAN': 1, 'FEV': 2, 'FÉV': 2, 'FEB': 2, 'MAR': 3,
+      'AVR': 4, 'APR': 4, 'MAI': 5, 'MAY': 5, 'JUN': 6, 'JUIN': 6,
+      'JUL': 7, 'JUIL': 7, 'AOU': 8, 'AOÛ': 8, 'AUG': 8,
+      'SEP': 9, 'OCT': 10, 'NOV': 11, 'DEC': 12, 'DÉC': 12,
+    };
+    final textMonthRegex = RegExp(
+      r'\b(JAN|FEV|FÉV|FEB|MAR|AVR|APR|MAI|MAY|JUIN|JUN|JUIL|JUL|AOU|AOÛ|AUG|SEP|OCT|NOV|DEC|DÉC)[A-ZÉÛ.]*[\s/\-.]*(20[2-4]\d|[2-3]\d)\b',
+      caseSensitive: false,
+    );
+    for (final m in textMonthRegex.allMatches(text)) {
+      final monthKey = m.group(1)!.toUpperCase();
+      final yearStr = m.group(2)!;
+      final month = monthNames[monthKey];
+      if (month != null) {
+        final year = yearStr.length == 2
+            ? 2000 + int.parse(yearStr)
+            : int.parse(yearStr);
+        foundDates.add(DateTime(year, month + 1, 0));
+      }
+    }
+
+    if (foundDates.isEmpty) return null;
+    foundDates.sort();
+    // Prend la date la plus éloignée (évite de prendre la date de fabrication FAB)
+    return foundDates.last;
+  }
+
+  Future<DateTime?> _scanExpiryDateWithCamera() async {
+    final picker = ImagePicker();
+    final XFile? photo = await picker.pickImage(
+      source: ImageSource.camera,
+      imageQuality: 85,
+    );
+    if (photo == null) return null;
+
+    final textRecognizer = TextRecognizer(script: TextRecognitionScript.latin);
+    try {
+      final inputImage = InputImage.fromFilePath(photo.path);
+      final recognizedText = await textRecognizer.processImage(inputImage);
+      return _extractExpiryDate(recognizedText.text);
+    } finally {
+      await textRecognizer.close();
+    }
   }
 
   Future<void> _loadData() async {
@@ -413,18 +517,19 @@ class _MainScreenState extends State<MainScreen> {
     );
   }
 
-  // --- AJOUT MÉDICAMENT AVEC CODE-BARRES ET DATE DE PÉREMPTION ---
+  // --- AJOUT MÉDICAMENT AVEC CODE-BARRES ET CAPTURE CAMÉRA DE LA DATE ---
   void _addMedicineDialog() {
     final barcodeCtrl = TextEditingController();
     final nameCtrl = TextEditingController();
     final priceCtrl = TextEditingController();
     final qtyCtrl = TextEditingController();
     DateTime selectedDate = DateTime.now().add(const Duration(days: 365));
+    bool scanningDate = false;
 
     showDialog(
       context: context,
       builder: (_) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
+        builder: (dialogContext, setDialogState) => AlertDialog(
           title: const Text('Ajouter un médicament'),
           content: SingleChildScrollView(
             child: Column(
@@ -440,9 +545,10 @@ class _MainScreenState extends State<MainScreen> {
                     ),
                     IconButton(
                       icon: const Icon(Icons.qr_code_scanner, color: Colors.teal),
+                      tooltip: 'Scanner le code-barres',
                       onPressed: () async {
                         final String? code = await Navigator.push(
-                          context,
+                          dialogContext,
                           MaterialPageRoute(builder: (_) => const BarcodeScannerPage()),
                         );
                         if (code != null) {
@@ -459,13 +565,54 @@ class _MainScreenState extends State<MainScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text('Exp : ${_formatDate(selectedDate)}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                    TextButton.icon(
-                      icon: const Icon(Icons.calendar_today, size: 18),
-                      label: const Text('Choisir'),
+                    Expanded(
+                      child: Text(
+                        'Exp : ${_formatDate(selectedDate)}',
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    IconButton(
+                      icon: scanningDate
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.document_scanner, color: Colors.teal),
+                      tooltip: 'Capturer la date avec la caméra',
+                      onPressed: scanningDate
+                          ? null
+                          : () async {
+                              setDialogState(() => scanningDate = true);
+                              final detectedDate = await _scanExpiryDateWithCamera();
+                              if (!dialogContext.mounted) return;
+                              setDialogState(() {
+                                scanningDate = false;
+                                if (detectedDate != null) {
+                                  selectedDate = detectedDate;
+                                }
+                              });
+                              if (mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      detectedDate != null
+                                          ? 'Date détectée : ${_formatDate(detectedDate)}'
+                                          : 'Aucune date lue. Rapprochez la caméra de la date (ex: 05/2028).',
+                                    ),
+                                    backgroundColor:
+                                        detectedDate != null ? Colors.teal : Colors.orange,
+                                  ),
+                                );
+                              }
+                            },
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.calendar_today, size: 20, color: Colors.teal),
+                      tooltip: 'Choisir au calendrier',
                       onPressed: () async {
                         final picked = await showDatePicker(
-                          context: context,
+                          dialogContext,
                           initialDate: selectedDate,
                           firstDate: DateTime(2024),
                           lastDate: DateTime(2035),
@@ -481,7 +628,7 @@ class _MainScreenState extends State<MainScreen> {
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')),
+            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Annuler')),
             ElevatedButton(
               onPressed: () {
                 if (nameCtrl.text.isNotEmpty) {
@@ -495,7 +642,7 @@ class _MainScreenState extends State<MainScreen> {
                     ));
                   });
                   _saveMedicines();
-                  Navigator.pop(context);
+                  Navigator.pop(dialogContext);
                 }
               },
               child: const Text('Ajouter'),
