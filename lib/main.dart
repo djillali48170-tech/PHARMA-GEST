@@ -612,7 +612,7 @@ class _MainScreenState extends State<MainScreen> {
                       tooltip: 'Choisir au calendrier',
                       onPressed: () async {
                         final picked = await showDatePicker(
-                          dialogContext,
+                          context: dialogContext,
                           initialDate: selectedDate,
                           firstDate: DateTime(2024),
                           lastDate: DateTime(2035),
